@@ -1,15 +1,19 @@
 # PulseWatch
 
-**Uptime & latency monitoring for APIs and websites — in pure Python, with zero dependencies.**
+**Uptime & latency monitoring for APIs and websites — in pure Python, with zero runtime dependencies.**
 
 PulseWatch checks your HTTP endpoints and TCP services on a schedule, stores every result in SQLite, opens incidents after consecutive failures, sends webhook alerts, and produces SLA reports and a static HTML dashboard. No cloud account, no agent, no `pip install` of third-party packages — the standard library does everything.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
-![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)
-![Tests](https://img.shields.io/badge/tests-34%20passing-brightgreen)
+![Dependencies](https://img.shields.io/badge/runtime%20dependencies-zero-brightgreen)
+![Tests](https://img.shields.io/badge/tests-46%20passing-brightgreen)
 
 [Versão em português](README-pt.md)
+
+![PulseWatch in action: the demo opens and resolves an incident, then the CLI shows an open incident and its SLA report](docs/demo-output.png)
+
+*Real output, captured from `python examples/demo.py` and the `pulsewatch` CLI — no mockups.*
 
 ## Why it exists
 
@@ -25,8 +29,8 @@ Most uptime tools are either a SaaS subscription or a heavy stack (Prometheus + 
 - **SLA reports** — uptime %, average / p50 / p95 / p99 latency, downtime seconds and an SLA grade (≥99.9 / ≥99.5 / ≥99.0) for 1h, 24h, 7d and 30d windows, as text or JSON
 - **Static HTML dashboard** — a self-contained status page you can host anywhere or e-mail to a client
 - **CSV export** — full check history per target for spreadsheets and audits
-- **SQLite storage** — one file, easy to back up, with automatic pruning helpers
-- **Zero dependencies** — `urllib`, `socket`, `ssl` and `sqlite3` from the standard library only
+- **SQLite storage** — one file, easy to back up; old results are pruned with `pulsewatch prune --days N`, or automatically when `retention_days` is set in the config
+- **Zero runtime dependencies** — `urllib`, `socket`, `ssl` and `sqlite3` from the standard library only
 
 ## Quick start
 
@@ -45,6 +49,7 @@ pulsewatch report --window 24h        # SLA report
 pulsewatch dashboard --output dashboard.html
 pulsewatch incidents
 pulsewatch export my-api --output my-api.csv
+pulsewatch prune --days 30            # delete results older than 30 days (incidents are kept)
 ```
 
 No installation is needed either — everything also runs as `python -m pulsewatch ...` from the repo root.
@@ -78,9 +83,10 @@ Targets live in a plain JSON file (see [`examples/pulsewatch.json`](examples/pul
 | Field | Meaning |
 |---|---|
 | `expected_status` | HTTP status codes that count as "up" (e.g. `[200, 204]`) |
-| `contains_text` | response body must contain this text, otherwise the check fails |
-| `failure_threshold` | consecutive failures required before an incident (and alert) opens |
+| `contains_text` | response body must contain this text, otherwise the check fails (matched against the first 64 KB of the body; also evaluated on error-status responses) |
+| `failure_threshold` | consecutive failures required before an incident (and alert) opens — the streak is persisted in SQLite, so it works across separate `check` runs (cron/CI) and `watch` restarts |
 | `alert_cooldown_seconds` | minimum gap between repeated alerts for the same target/event |
+| `retention_days` | when set, results older than this are pruned automatically on `check`/`watch` runs (incidents are kept) |
 
 ## How incidents work
 
@@ -122,9 +128,15 @@ Full notes in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/USAGE.md
 
 ## Development
 
+PulseWatch itself has **zero runtime dependencies**. Running the test suite
+needs pytest, declared as a development-only extra:
+
 ```bash
-python -m pytest        # 34 tests, all offline (local test servers only)
+pip install -e ".[dev]"     # or: pip install -r requirements-dev.txt
+python -m pytest            # 46 tests, all offline (local test servers only)
 ```
+
+See [CHANGELOG.md](CHANGELOG.md) for the version history.
 
 ## Responsible use
 

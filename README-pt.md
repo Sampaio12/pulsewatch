@@ -1,10 +1,14 @@
 # PulseWatch
 
-**Monitoramento de uptime e latência para APIs e sites — em Python puro, com zero dependências.**
+**Monitoramento de uptime e latência para APIs e sites — em Python puro, com zero dependências de runtime.**
 
 O PulseWatch verifica seus endpoints HTTP e serviços TCP em intervalos configuráveis, guarda cada resultado em SQLite, abre incidentes após falhas consecutivas, envia alertas por webhook e gera relatórios de SLA e um dashboard HTML estático. Sem conta em nuvem, sem agente pesado, sem pacotes de terceiros — só a biblioteca padrão do Python.
 
 [English version](README.md)
+
+![PulseWatch em ação: o demo abre e resolve um incidente, e a CLI mostra um incidente aberto e seu relatório de SLA](docs/demo-output.png)
+
+*Saída real, capturada de `python examples/demo.py` e da CLI `pulsewatch` — sem mockups.*
 
 ## Recursos
 
@@ -16,7 +20,8 @@ O PulseWatch verifica seus endpoints HTTP e serviços TCP em intervalos configur
 - **Relatórios de SLA** — uptime %, latência média / p50 / p95 / p99, segundos de downtime e nota de SLA (≥99,9 / ≥99,5 / ≥99,0) para janelas de 1h, 24h, 7d e 30d, em texto ou JSON
 - **Dashboard HTML estático** — página de status autossuficiente para hospedar em qualquer lugar ou enviar ao cliente
 - **Exportação CSV** — histórico completo de checks por alvo
-- **Zero dependências** — apenas `urllib`, `socket`, `ssl` e `sqlite3` da biblioteca padrão
+- **Armazenamento SQLite** — um único arquivo, fácil de fazer backup; resultados antigos são removidos com `pulsewatch prune --days N` ou automaticamente com `retention_days` na configuração
+- **Zero dependências de runtime** — apenas `urllib`, `socket`, `ssl` e `sqlite3` da biblioteca padrão
 
 ## Início rápido
 

@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to PulseWatch are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.0.1] - 2026-12-14
+
+Fixes from the independent MUSE ELITE technical audit of v1.0.0.
+
+### Fixed
+
+- **Incidents now open in repeated `check` mode (cron/CI) and survive `watch`
+  restarts.** The consecutive-failure streak was kept in process memory, so
+  separate `check` invocations never reached the threshold and alerts never
+  fired. The streak is now derived from the results persisted in SQLite
+  (`Store.failure_streak`).
+- **Downtime is measured from the first failure of an incident**, as the
+  README always stated. Previously the incident's `started_at` was the
+  failure that crossed the threshold, under-reporting downtime by up to
+  (threshold − 1) × interval per incident.
+- **HTTP error responses now honour `contains_text` and record TLS days.**
+  The `HTTPError` path returned early, skipping body text matching and
+  `ssl_days_left` collection for HTTPS targets.
+- **Failed webhook deliveries are no longer silent.** `AlertManager` records
+  `last_delivery_error` and `Monitor` logs a warning to stderr when an alert
+  could not be delivered.
+- **TCP target validation checks the port**: it must be numeric and within
+  1–65535, rejected at configuration time instead of failing at check time.
+
+### Added
+
+- `pulsewatch prune --days N` CLI command to delete stored results older
+  than N days (incidents are kept), plus automatic pruning in `watch` and
+  `check` when `retention_days` is set in the config.
+- `CHANGELOG.md` (this file) and a `dev` extra / `requirements-dev.txt`
+  declaring pytest as a development-only dependency.
+- Real demo screenshot in the README (`docs/demo-output.png`).
+- Tests for the multi-process incident scenario, downtime semantics, HTTP
+  error-path text matching, TCP port validation, webhook failure logging and
+  pruning (suite grew from 34 to 46 tests, all passing).
+
+### Documentation
+
+- "Zero dependencies" is now stated precisely as **zero runtime
+  dependencies**; the Development section installs pytest via the `dev`
+  extra.
+- The 64 KB response-body read limit for `contains_text` matching is now
+  documented.
+
+## [1.0.0] - 2026-12-14
+
+### Added
+
+- Initial release: HTTP/TCP checks with latency and TLS-days visibility,
+  SQLite history, incident lifecycle with per-target failure thresholds,
+  webhook + console alerts with cooldown, SLA reports (text/JSON), static
+  HTML dashboard, CSV export, full CLI
+  (`init/add/remove/list/check/watch/report/dashboard/export/incidents`).
