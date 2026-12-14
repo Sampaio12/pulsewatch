@@ -70,6 +70,11 @@ def cmd_list(args) -> int:
     return 0
 
 
+def _retention_days(config: dict):
+    value = config.get("retention_days")
+    return float(value) if value is not None else None
+
+
 def cmd_check(args) -> int:
     config, targets = _load(args)
     store = _store_for(config, args)
@@ -86,8 +91,22 @@ def cmd_check(args) -> int:
             exit_code = 2
         print(f"{mark} {target.name:<24} status={result.status_code} latency={result.latency_ms}ms "
               f"ssl_days={result.ssl_days_left} error={result.error or '-'}")
+    retention = _retention_days(config)
+    if retention is not None:
+        pruned = store.prune(retention * 86400.0)
+        if pruned:
+            print(f"pruned {pruned} result(s) older than {retention:g} day(s)")
     store.close()
     return exit_code
+
+
+def cmd_prune(args) -> int:
+    config, _ = _load(args)
+    store = _store_for(config, args)
+    pruned = store.prune(args.days * 86400.0)
+    print(f"pruned {pruned} result(s) older than {args.days:g} day(s); incidents are kept")
+    store.close()
+    return 0
 
 
 def cmd_watch(args) -> int:
@@ -95,7 +114,7 @@ def cmd_watch(args) -> int:
     store = _store_for(config, args)
     alerts = AlertManager(webhook_url=config.get("webhook_url"),
                           cooldown_seconds=float(config.get("alert_cooldown_seconds", 300)))
-    monitor = Monitor(targets, store, alerts=alerts)
+    monitor = Monitor(targets, store, alerts=alerts, retention_days=_retention_days(config))
     print(f"watching {len(targets)} target(s); Ctrl+C to stop")
     try:
         monitor.run_forever(max_ticks=args.max_ticks)
@@ -186,6 +205,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("export", help="export a target's results as CSV")
     p.add_argument("name"); p.add_argument("--output", default="results.csv"); p.set_defaults(func=cmd_export)
+
+    p = sub.add_parser("prune", help="delete stored results older than N days (incidents are kept)")
+    p.add_argument("--days", type=float, default=30.0); p.set_defaults(func=cmd_prune)
 
     p = sub.add_parser("incidents", help="list incidents")
     p.add_argument("name", nargs="?"); p.set_defaults(func=cmd_incidents)

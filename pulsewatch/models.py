@@ -39,8 +39,19 @@ class Target:
             errors.append(f"kind must be 'http' or 'tcp', got {self.kind!r}")
         if self.kind == "http" and not self.url.startswith(("http://", "https://")):
             errors.append("http targets need a url starting with http:// or https://")
-        if self.kind == "tcp" and ":" not in self.url:
-            errors.append("tcp targets need host:port, e.g. example.com:443")
+        if self.kind == "tcp":
+            host, sep, port_s = self.url.rpartition(":")
+            if not sep or not host:
+                errors.append("tcp targets need host:port, e.g. example.com:443")
+            else:
+                try:
+                    port = int(port_s)
+                    if not 1 <= port <= 65535:
+                        raise ValueError
+                except ValueError:
+                    errors.append(
+                        f"tcp port must be a number between 1 and 65535, got {port_s!r}"
+                    )
         if self.interval_seconds < 5:
             errors.append("interval_seconds must be >= 5")
         if self.timeout_seconds <= 0:

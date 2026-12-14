@@ -14,6 +14,10 @@ from .models import CheckResult, Target
 
 USER_AGENT = "PulseWatch/1.0 (+https://github.com/Sampaio12/pulsewatch)"
 
+# Response bodies are read up to this many bytes; `contains_text` is matched
+# against that prefix only (documented in the README and docs/USAGE.md).
+MAX_BODY_BYTES = 65536
+
 
 def ssl_days_left(host: str, port: int = 443, timeout: float = 10.0) -> Optional[int]:
     """Return whole days until the TLS certificate expires, or None on failure."""
@@ -31,20 +35,31 @@ def ssl_days_left(host: str, port: int = 443, timeout: float = 10.0) -> Optional
         return None
 
 
+def _tls_days(target: Target) -> Optional[int]:
+    """Certificate days left for an HTTPS target (None for plain HTTP)."""
+    parsed = urlparse(target.url)
+    if parsed.scheme == "https" and parsed.hostname:
+        return ssl_days_left(parsed.hostname, parsed.port or 443, target.timeout_seconds)
+    return None
+
+
 def check_http(target: Target) -> CheckResult:
     started = time.perf_counter()
     try:
         req = urllib.request.Request(target.url, headers={"User-Agent": USER_AGENT, **target.headers})
         with urllib.request.urlopen(req, timeout=target.timeout_seconds) as resp:
-            body = resp.read(65536).decode("utf-8", errors="replace")
+            body = resp.read(MAX_BODY_BYTES).decode("utf-8", errors="replace")
             status = resp.status
     except urllib.error.HTTPError as exc:  # server answered with an error status
         latency = (time.perf_counter() - started) * 1000
-        ok = exc.code in target.expected_status
-        return CheckResult(
-            target_name=target.name, ok=ok, status_code=exc.code, latency_ms=round(latency, 2),
-            error=None if ok else f"unexpected HTTP status {exc.code}",
-        )
+        # The error path gets the same treatment as a normal response: the
+        # body is still evaluated against contains_text and, for HTTPS, the
+        # certificate days are still collected.
+        try:
+            body = exc.read(MAX_BODY_BYTES).decode("utf-8", errors="replace")
+        except Exception:
+            body = ""
+        return _http_result(target, status=exc.code, body=body, latency=latency)
     except Exception as exc:  # DNS, connection, timeout, TLS...
         latency = (time.perf_counter() - started) * 1000
         return CheckResult(
@@ -52,6 +67,11 @@ def check_http(target: Target) -> CheckResult:
             error=f"{type(exc).__name__}: {exc}",
         )
     latency = (time.perf_counter() - started) * 1000
+    return _http_result(target, status=status, body=body, latency=latency)
+
+
+def _http_result(target: Target, status: int, body: str, latency: float) -> CheckResult:
+    """Build the result for any HTTP response, success or error status alike."""
     ok = status in target.expected_status
     error = None if ok else f"unexpected HTTP status {status}"
     content_matched: Optional[bool] = None
@@ -60,13 +80,9 @@ def check_http(target: Target) -> CheckResult:
         if not content_matched:
             ok = False
             error = f"expected text not found: {target.contains_text!r}"
-    days: Optional[int] = None
-    parsed = urlparse(target.url)
-    if parsed.scheme == "https" and parsed.hostname:
-        days = ssl_days_left(parsed.hostname, parsed.port or 443, target.timeout_seconds)
     return CheckResult(
         target_name=target.name, ok=ok, status_code=status, latency_ms=round(latency, 2),
-        error=error, ssl_days_left=days, content_matched=content_matched,
+        error=error, ssl_days_left=_tls_days(target), content_matched=content_matched,
     )
 
 

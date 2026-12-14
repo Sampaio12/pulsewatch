@@ -118,6 +118,29 @@ class Store:
             "max_latency_ms": max(latencies) if latencies else None,
         }
 
+    def failure_streak(self, target_name: str) -> tuple[int, Optional[float]]:
+        """Current run of consecutive failures for a target, from stored results.
+
+        Returns ``(count, first_failure_at)`` where ``first_failure_at`` is the
+        ``checked_at`` of the oldest failure in the current streak (``None``
+        when the streak is empty). Deriving the streak from persisted results
+        — instead of keeping it in process memory — makes the incident
+        lifecycle work across separate ``check`` invocations (cron/CI) and
+        across ``watch`` restarts.
+        """
+        rows = self.conn.execute(
+            "SELECT ok, checked_at FROM results WHERE target_name = ? ORDER BY rowid DESC",
+            (target_name,),
+        )
+        count = 0
+        first_at: Optional[float] = None
+        for ok, checked_at in rows:
+            if ok:
+                break
+            count += 1
+            first_at = checked_at
+        return count, first_at
+
     def prune(self, older_than_seconds: float, now: Optional[float] = None) -> int:
         now = now if now is not None else time.time()
         cur = self.conn.execute("DELETE FROM results WHERE checked_at < ?", (now - older_than_seconds,))

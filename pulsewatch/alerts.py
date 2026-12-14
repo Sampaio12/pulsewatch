@@ -35,6 +35,11 @@ class AlertManager:
         self._poster = poster
         self._printer = printer
         self._last_sent: dict[str, float] = {}
+        # Human-readable reason for the most recent failed webhook delivery,
+        # or None when the last dispatch succeeded / was cooldown-suppressed.
+        # Reset at the start of every dispatch so callers never read a stale
+        # error from an earlier alert.
+        self.last_delivery_error: Optional[str] = None
 
     def _should_send(self, key: str, now: float) -> bool:
         last = self._last_sent.get(key)
@@ -45,6 +50,7 @@ class AlertManager:
 
     def _dispatch(self, event: str, incident: Incident, now: Optional[float] = None) -> bool:
         now = now if now is not None else time.time()
+        self.last_delivery_error = None
         key = f"{incident.target_name}:{event}"
         if not self._should_send(key, now):
             return False
@@ -62,7 +68,12 @@ class AlertManager:
         self._printer(f"[pulsewatch] {label}: {incident.target_name} "
                       f"(failures={incident.failure_count}, error={incident.last_error})")
         if self.webhook_url:
-            return self._poster(self.webhook_url, payload)
+            delivered = self._poster(self.webhook_url, payload)
+            if not delivered:
+                self.last_delivery_error = (
+                    f"webhook POST to {self.webhook_url} did not return a 2xx response"
+                )
+            return delivered
         return True
 
     def incident_opened(self, incident: Incident, now: Optional[float] = None) -> bool:
