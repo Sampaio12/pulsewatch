@@ -20,7 +20,8 @@ O PulseWatch verifica seus endpoints HTTP e serviços TCP em intervalos configur
 - **Relatórios de SLA** — uptime %, latência média / p50 / p95 / p99, segundos de downtime e nota de SLA (≥99,9 / ≥99,5 / ≥99,0) para janelas de 1h, 24h, 7d e 30d, em texto ou JSON
 - **Dashboard HTML estático** — página de status autossuficiente para hospedar em qualquer lugar ou enviar ao cliente
 - **Exportação CSV** — histórico completo de checks por alvo
-- **Armazenamento SQLite** — um único arquivo, fácil de fazer backup; resultados antigos são removidos com `pulsewatch prune --days N` ou automaticamente com `retention_days` na configuração
+- **Backup e restauração** — `pulsewatch backup ARQUIVO` grava uma cópia consistente (seguro com o `watch` rodando); `pulsewatch restore ARQUIVO` valida integridade e schema antes de substituir o banco atomicamente, então um backup corrompido nunca toca os dados vivos
+- **Armazenamento SQLite** — um único arquivo; resultados antigos são removidos com `pulsewatch prune --days N` ou automaticamente com `retention_days` na configuração
 - **Zero dependências de runtime** — apenas `urllib`, `socket`, `ssl` e `sqlite3` da biblioteca padrão
 
 ## Início rápido
@@ -37,6 +38,8 @@ pulsewatch check        # uma rodada de checks (exit code 2 se algo estiver fora
 pulsewatch watch        # monitoramento contínuo
 pulsewatch report --window 24h
 pulsewatch dashboard --output dashboard.html
+pulsewatch backup pulsewatch-backup.db
+pulsewatch restore pulsewatch-backup.db --force   # pare o watch antes
 ```
 
 ## Uso responsável

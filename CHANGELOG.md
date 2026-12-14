@@ -4,6 +4,29 @@ All notable changes to PulseWatch are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.3] - 2026-12-14
+
+Closes the one limitation declared at the v1.0.2 ELITE approval: the
+backup/restore procedure (criterion 10) was only a one-line tip.
+
+### Added
+
+- **`pulsewatch backup FILE` / `pulsewatch restore FILE`** — consistent
+  backups via SQLite's online backup API (safe while `watch` runs);
+  restore validates integrity (`PRAGMA integrity_check`) and the
+  PulseWatch schema before writing, then replaces the database atomically,
+  so a corrupt backup leaves live data untouched. Both refuse to
+  overwrite without `--force` and work with `--db` alone when the config
+  file was lost too. Full procedure in `docs/USAGE.md`.
+- 11 backup/restore tests (round-trip preserving results and open
+  incidents, overwrite guards, corrupt- and foreign-schema backup
+  rejection with the destination untouched, paths containing `?`,
+  stale WAL sidecar removal, missing/same-path rejection, CLI with
+  `--db` only) — suite grew from 48 to 59 tests, all passing. The
+  first implementation was rejected by an independent audit for
+  validating table names but not columns and for building SQLite
+  URIs without escaping; both are fixed and regression-tested.
+
 ## [1.0.2] - 2026-12-14
 
 Fix for the residual defect found by the independent MUSE ELITE re-audit

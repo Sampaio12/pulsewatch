@@ -7,7 +7,7 @@ PulseWatch checks your HTTP endpoints and TCP services on a schedule, stores eve
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Dependencies](https://img.shields.io/badge/runtime%20dependencies-zero-brightgreen)
-![Tests](https://img.shields.io/badge/tests-48%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-59%20passing-brightgreen)
 
 [Versão em português](README-pt.md)
 
@@ -29,7 +29,8 @@ Most uptime tools are either a SaaS subscription or a heavy stack (Prometheus + 
 - **SLA reports** — uptime %, average / p50 / p95 / p99 latency, downtime seconds and an SLA grade (≥99.9 / ≥99.5 / ≥99.0) for 1h, 24h, 7d and 30d windows, as text or JSON
 - **Static HTML dashboard** — a self-contained status page you can host anywhere or e-mail to a client
 - **CSV export** — full check history per target for spreadsheets and audits
-- **SQLite storage** — one file, easy to back up; old results are pruned with `pulsewatch prune --days N`, or automatically when `retention_days` is set in the config
+- **Backup & restore** — `pulsewatch backup FILE` writes a consistent copy (safe while `watch` runs); `pulsewatch restore FILE` validates integrity and schema before atomically replacing the database, so a corrupt backup never touches live data
+- **SQLite storage** — one file; old results are pruned with `pulsewatch prune --days N`, or automatically when `retention_days` is set in the config
 - **Zero runtime dependencies** — `urllib`, `socket`, `ssl` and `sqlite3` from the standard library only
 
 ## Quick start
@@ -50,6 +51,8 @@ pulsewatch dashboard --output dashboard.html
 pulsewatch incidents
 pulsewatch export my-api --output my-api.csv
 pulsewatch prune --days 30            # delete results older than 30 days (incidents are kept)
+pulsewatch backup pulsewatch-backup.db
+pulsewatch restore pulsewatch-backup.db --force   # stop watch first
 ```
 
 No installation is needed either — everything also runs as `python -m pulsewatch ...` from the repo root.
@@ -133,7 +136,7 @@ needs pytest, declared as a development-only extra:
 
 ```bash
 pip install -e ".[dev]"     # or: pip install -r requirements-dev.txt
-python -m pytest            # 48 tests, all offline (local test servers only)
+python -m pytest            # 59 tests, all offline (local test servers only)
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for the version history.
