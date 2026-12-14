@@ -66,3 +66,14 @@ def test_target_validation_messages():
     assert Target(name="t", url="host-no-port", kind="tcp").validate()
     assert Target(name="t", url="https://x.example.com", interval_seconds=1).validate()
     assert Target(name="t", url="https://x.example.com").validate() == []
+
+
+
+def test_tcp_port_validation():
+    """D9: TCP targets must carry a numeric port within 1-65535."""
+    assert Target(name="t", url="db.example.com:5432", kind="tcp").validate() == []
+    assert Target(name="t", url="db.example.com:abc", kind="tcp").validate()
+    assert Target(name="t", url="db.example.com:0", kind="tcp").validate()
+    assert Target(name="t", url="db.example.com:70000", kind="tcp").validate()
+    errors = Target(name="t", url="db.example.com:abc", kind="tcp").validate()
+    assert any("port" in e for e in errors)

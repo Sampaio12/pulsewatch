@@ -43,3 +43,24 @@ def test_tcp_open_and_closed(http_server):
         closed_port = s.getsockname()[1]
     result = check_tcp(Target(name="tcp", url=f"127.0.0.1:{closed_port}", kind="tcp", timeout_seconds=2))
     assert result.ok is False
+
+
+
+def test_http_error_status_contains_text_matched(http_server):
+    """D7: the HTTPError path must evaluate contains_text against the error
+    body (the /fail endpoint answers 500 with body 'boom')."""
+    result = run_check(Target(name="local", url=f"{http_server}/fail",
+                              expected_status=[500], contains_text="boom"))
+    assert result.ok is True
+    assert result.content_matched is True
+    assert result.status_code == 500
+
+
+def test_http_error_status_contains_text_missing(http_server):
+    """D7: text missing from an error body fails the check even when the
+    status itself was expected."""
+    result = run_check(Target(name="local", url=f"{http_server}/fail",
+                              expected_status=[500], contains_text="all-good"))
+    assert result.ok is False
+    assert result.content_matched is False
+    assert "expected text not found" in (result.error or "")
