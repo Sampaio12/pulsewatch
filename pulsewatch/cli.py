@@ -75,10 +75,17 @@ def _retention_days(config: dict):
     return float(value) if value is not None else None
 
 
+def _alerts_for(config: dict) -> AlertManager:
+    """Build the AlertManager from the config — shared by `check` and `watch`
+    so webhook alerts fire identically in both modes (R1 regression fix)."""
+    return AlertManager(webhook_url=config.get("webhook_url"),
+                        cooldown_seconds=float(config.get("alert_cooldown_seconds", 300)))
+
+
 def cmd_check(args) -> int:
     config, targets = _load(args)
     store = _store_for(config, args)
-    monitor = Monitor(targets, store)
+    monitor = Monitor(targets, store, alerts=_alerts_for(config))
     selected = [t for t in targets if args.name is None or t.name == args.name]
     if not selected:
         print(f"target not found: {args.name}")
@@ -112,9 +119,8 @@ def cmd_prune(args) -> int:
 def cmd_watch(args) -> int:
     config, targets = _load(args)
     store = _store_for(config, args)
-    alerts = AlertManager(webhook_url=config.get("webhook_url"),
-                          cooldown_seconds=float(config.get("alert_cooldown_seconds", 300)))
-    monitor = Monitor(targets, store, alerts=alerts, retention_days=_retention_days(config))
+    monitor = Monitor(targets, store, alerts=_alerts_for(config),
+                      retention_days=_retention_days(config))
     print(f"watching {len(targets)} target(s); Ctrl+C to stop")
     try:
         monitor.run_forever(max_ticks=args.max_ticks)
