@@ -4,6 +4,30 @@ All notable changes to PulseWatch are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.2] - 2026-12-14
+
+Fix for the residual defect found by the independent MUSE ELITE re-audit
+of v1.0.1.
+
+### Fixed
+
+- **R1 — Webhook alerts now fire in `check` mode, not only in `watch`.**
+  `cmd_check` built its `Monitor` without the `AlertManager` from the
+  config, so in the cron/CI `check` mode an incident opened and printed to
+  the console, but the configured webhook never received the POST (and a
+  failed delivery could never be logged there either). Both commands now
+  build the alert manager through one shared helper (`_alerts_for`), so
+  the wiring cannot drift apart again.
+
+### Added
+
+- Regression tests covering the CLI → Monitor webhook wiring in `check`
+  mode end to end: a real local webhook receiver, a dead target and two
+  `check` invocations (in-process and as separate processes) with
+  `failure_threshold=2` — the `incident_opened` POST must arrive exactly
+  when the incident opens. Both tests fail on v1.0.1 and pass here
+  (suite grew from 46 to 48 tests, all passing).
+
 ## [1.0.1] - 2026-12-14
 
 Fixes from the independent MUSE ELITE technical audit of v1.0.0.

@@ -7,7 +7,7 @@ PulseWatch checks your HTTP endpoints and TCP services on a schedule, stores eve
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Dependencies](https://img.shields.io/badge/runtime%20dependencies-zero-brightgreen)
-![Tests](https://img.shields.io/badge/tests-46%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-48%20passing-brightgreen)
 
 [Versão em português](README-pt.md)
 
@@ -133,7 +133,7 @@ needs pytest, declared as a development-only extra:
 
 ```bash
 pip install -e ".[dev]"     # or: pip install -r requirements-dev.txt
-python -m pytest            # 46 tests, all offline (local test servers only)
+python -m pytest            # 48 tests, all offline (local test servers only)
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for the version history.
