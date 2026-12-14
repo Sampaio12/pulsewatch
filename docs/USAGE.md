@@ -51,4 +51,5 @@ pulsewatch export api --output api-history.csv
 - Keep `failure_threshold` at 3 for public websites; use 2 for internal services where minutes matter.
 - Use `contains_text` for health endpoints that return 200 even when degraded (e.g. require `"status":"ok"`).
 - Back up the SQLite file (`pulsewatch.db` by default) together with your config — it holds the full incident history.
-- Prune old raw results from Python with `Store.prune(older_than_seconds=...)`; incidents are kept.
+- Prune old raw results with `pulsewatch prune --days 30`, from Python with `Store.prune(older_than_seconds=...)`, or automatically by setting `retention_days` in the config; incidents are kept.
+- `contains_text` is matched against the first 64 KB of the response body, including on error-status responses.

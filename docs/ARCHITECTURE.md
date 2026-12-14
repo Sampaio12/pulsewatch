@@ -11,7 +11,7 @@ PulseWatch is a small, layered, standard-library-only Python package.
    - TCP via `socket.create_connection`.
    - TLS expiry via `ssl` + `getpeercert()`, best-effort (never fails a check by itself).
 4. **Store** (`store.py`) — SQLite persistence for results and incidents; computes uptime, latency percentiles (nearest-rank) and downtime windows.
-5. **Scheduler** (`scheduler.py`) — the `Monitor` class. Tracks per-target due times and consecutive-failure counters; opens an incident when the counter reaches the target's `failure_threshold`, closes it on the first success, and notifies the `AlertManager`.
+5. **Scheduler** (`scheduler.py`) — the `Monitor` class. Tracks per-target due times; the consecutive-failure streak is derived from the results persisted in SQLite (`Store.failure_streak`), never from process memory, so incidents open correctly across separate `check` invocations and `watch` restarts. Opens an incident when the streak reaches the target's `failure_threshold` (with `started_at` set to the first failure of the streak), closes it on the first success, and notifies the `AlertManager`. Failed webhook deliveries are logged to stderr.
 6. **Alerts** (`alerts.py`) — console + generic JSON webhook delivery with a per target/event cooldown map.
 7. **Presentation** (`report.py`, `dashboard.py`, `cli.py`) — SLA reports (text/JSON), CSV export, a static HTML dashboard, and the argparse CLI.
 
