@@ -15,7 +15,7 @@ from .dashboard import render_dashboard
 from .models import Target
 from .report import build_report, report_to_json, report_to_text, results_to_csv
 from .scheduler import Monitor
-from .store import Store
+from .store import BackupError, Store, backup_database, restore_database
 
 WINDOWS = {"1h": 3600.0, "24h": 86400.0, "7d": 604800.0, "30d": 2592000.0}
 
@@ -105,6 +105,27 @@ def cmd_check(args) -> int:
             print(f"pruned {pruned} result(s) older than {retention:g} day(s)")
     store.close()
     return exit_code
+
+
+def _db_path(args) -> str:
+    """Database path without opening it. ``--db`` alone is enough, so
+    backup/restore still work when the config file itself was lost."""
+    if args.db:
+        return args.db
+    return load_config(args.config).get("database", "pulsewatch.db")
+
+
+def cmd_backup(args) -> int:
+    backup_database(_db_path(args), args.output, force=args.force)
+    print(f"backup written to {args.output}")
+    return 0
+
+
+def cmd_restore(args) -> int:
+    destination = _db_path(args)
+    restore_database(args.backup, destination, force=args.force)
+    print(f"restored {args.backup} -> {destination}")
+    return 0
 
 
 def cmd_prune(args) -> int:
@@ -217,6 +238,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("incidents", help="list incidents")
     p.add_argument("name", nargs="?"); p.set_defaults(func=cmd_incidents)
+
+    p = sub.add_parser("backup", help="write a consistent backup of the database")
+    p.add_argument("output"); p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_backup)
+
+    p = sub.add_parser("restore", help="restore the database from a backup (stop watch first)")
+    p.add_argument("backup"); p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_restore)
     return parser
 
 
@@ -224,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except ConfigError as exc:
+    except (ConfigError, BackupError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import math
+import os
 import sqlite3
+import tempfile
 import time
 from pathlib import Path
 from typing import Optional
@@ -32,6 +34,117 @@ CREATE TABLE IF NOT EXISTS incidents (
 );
 CREATE INDEX IF NOT EXISTS idx_incidents_target ON incidents(target_name, started_at);
 """
+
+REQUIRED_COLUMNS = {
+    "results": {"id", "target_name", "ok", "status_code", "latency_ms",
+                "error", "checked_at", "ssl_days_left", "content_matched"},
+    "incidents": {"id", "target_name", "started_at", "ended_at",
+                  "failure_count", "last_error"},
+}
+
+
+class BackupError(ValueError):
+    """A backup or restore was refused or failed validation."""
+
+
+def _readonly_uri(path: Path) -> str:
+    """SQLite URI for ``path`` opened read-only, with special characters
+    (``?``, ``#``, spaces) escaped so the file named is the file opened."""
+    return path.resolve().as_uri() + "?mode=ro"
+
+
+def _validate_database(path: Path) -> None:
+    """Raise BackupError unless ``path`` is an intact PulseWatch database:
+    integrity check passes and both tables carry every required column
+    (a foreign database that merely reuses the table names is rejected)."""
+    try:
+        conn = sqlite3.connect(_readonly_uri(path), uri=True)
+        try:
+            integrity = conn.execute("PRAGMA integrity_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise BackupError(f"integrity check failed for {path}: {integrity}")
+            objects = {row[0]: row[1] for row in conn.execute(
+                "SELECT name, type FROM sqlite_master WHERE name IN ('results', 'incidents')")}
+            for table, required in REQUIRED_COLUMNS.items():
+                if objects.get(table) != "table":
+                    raise BackupError(
+                        f"{path} is not a PulseWatch database: {table!r} is not a table")
+                columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                if columns != required:
+                    raise BackupError(
+                        f"{path} is not a PulseWatch database: table {table!r} "
+                        f"columns differ (missing: {', '.join(sorted(required - columns)) or '-'}; "
+                        f"unexpected: {', '.join(sorted(columns - required)) or '-'})")
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        raise BackupError(f"not a valid SQLite database: {path} ({exc})") from exc
+
+
+def _copy_database(source: Path, destination: Path, *, force: bool) -> None:
+    """Copy a SQLite database via the online backup API, atomically.
+
+    The copy lands in a temp file next to the destination and is moved into
+    place only after validation, so a failed copy never leaves a partial or
+    corrupt file at the destination.
+    """
+    if not source.exists():
+        raise BackupError(f"database not found: {source}")
+    if source.resolve() == destination.resolve():
+        raise BackupError("source and destination are the same file")
+    if destination.exists() and not force:
+        raise BackupError(f"destination already exists: {destination} (use --force to overwrite)")
+    _validate_database(source)
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=destination.parent, prefix=".pulsewatch-", suffix=".tmp")
+    except OSError as exc:
+        raise BackupError(f"cannot write to {destination}: {exc}") from exc
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        src_conn = sqlite3.connect(_readonly_uri(source), uri=True)
+        try:
+            dst_conn = sqlite3.connect(tmp)
+            try:
+                src_conn.backup(dst_conn)
+            finally:
+                dst_conn.close()
+        finally:
+            src_conn.close()
+        _validate_database(tmp)
+        # Drop stale sidecars of the file being replaced: an orphaned
+        # -wal/-shm/-journal would otherwise resurrect the old data on
+        # the next open and silently undo the restore.
+        for suffix in ("-wal", "-shm", "-journal"):
+            Path(str(destination) + suffix).unlink(missing_ok=True)
+        os.replace(tmp, destination)
+    except BackupError:
+        tmp.unlink(missing_ok=True)
+        raise
+    except (sqlite3.Error, OSError) as exc:
+        tmp.unlink(missing_ok=True)
+        raise BackupError(f"copy failed: {exc}") from exc
+
+
+def backup_database(source: str | Path, destination: str | Path, *, force: bool = False) -> None:
+    """Write a consistent backup of the database at ``source``.
+
+    Safe while ``watch`` is running (SQLite online backup API). Refuses to
+    overwrite an existing file unless ``force`` is set.
+    """
+    _copy_database(Path(source), Path(destination), force=force)
+
+
+def restore_database(backup: str | Path, destination: str | Path, *, force: bool = False) -> None:
+    """Restore a backup created by :func:`backup_database`.
+
+    The backup is validated (integrity + schema) before anything is written,
+    and the destination is replaced atomically — a corrupt backup leaves the
+    current database untouched. Stop ``watch`` before restoring over a live
+    database. Refuses to overwrite unless ``force`` is set.
+    """
+    _copy_database(Path(backup), Path(destination), force=force)
 
 
 def percentile(values: list[float], pct: float) -> Optional[float]:
