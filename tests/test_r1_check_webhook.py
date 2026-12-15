@@ -69,10 +69,11 @@ def _write_config(tmp_path: Path, webhook_url: str) -> Path:
     config = {
         "database": str(tmp_path / "pw.db"),
         "webhook_url": webhook_url,
+        "webhook_allow_private": True,
         "alert_cooldown_seconds": 0,
         "targets": [{
             "name": "dead-api", "url": "http://127.0.0.1:1/", "kind": "http",
-            "failure_threshold": 2, "timeout_seconds": 2,
+            "failure_threshold": 2, "timeout_seconds": 2, "allow_private": True,
         }],
     }
     config_path = tmp_path / "pulsewatch.json"
