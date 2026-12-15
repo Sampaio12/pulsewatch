@@ -38,7 +38,8 @@ def main() -> None:
     url = f"http://127.0.0.1:{server.server_address[1]}/"
 
     store = Store(":memory:")
-    target = Target(name="demo-api", url=url, failure_threshold=2, interval_seconds=5)
+    target = Target(name="demo-api", url=url, failure_threshold=2, interval_seconds=5,
+                    allow_private=True)  # local demo server: explicit SSRF-policy opt-in
     monitor = Monitor([target], store, alerts=AlertManager())
 
     print("== phase 1: service is DOWN (expect an incident) ==")
