@@ -44,6 +44,7 @@ def cmd_add(args) -> int:
         name=args.name, url=args.url, kind=args.kind, interval_seconds=args.interval,
         timeout_seconds=args.timeout, failure_threshold=args.threshold,
         contains_text=args.contains, tags=[t for t in args.tags.split(",") if t] if args.tags else [],
+        allow_private=args.allow_private,
     )
     config = add_target(config, target)
     save_config(args.config, config)
@@ -79,7 +80,8 @@ def _alerts_for(config: dict) -> AlertManager:
     """Build the AlertManager from the config — shared by `check` and `watch`
     so webhook alerts fire identically in both modes (R1 regression fix)."""
     return AlertManager(webhook_url=config.get("webhook_url"),
-                        cooldown_seconds=float(config.get("alert_cooldown_seconds", 300)))
+                        cooldown_seconds=float(config.get("alert_cooldown_seconds", 300)),
+                        allow_private_webhook=bool(config.get("webhook_allow_private", False)))
 
 
 def cmd_check(args) -> int:
@@ -209,6 +211,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--threshold", type=int, default=3)
     p.add_argument("--contains", default=None)
     p.add_argument("--tags", default="")
+    p.add_argument("--allow-private", action="store_true",
+                   help="allow this target to resolve to private/loopback addresses "
+                        "(SSRF policy opt-in for internal services)")
     p.set_defaults(func=cmd_add)
 
     p = sub.add_parser("remove", help="remove a target")

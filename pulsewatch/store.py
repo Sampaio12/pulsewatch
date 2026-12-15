@@ -1,4 +1,15 @@
-"""SQLite storage for check results and incidents."""
+"""SQLite storage for check results and incidents.
+
+Schema versioning (audit item R4): the database carries a real migration
+history in the ``schema_migrations`` table. Opening a store applies any
+pending migrations in order, inside a single transaction; before altering
+a pre-existing file database, a verified snapshot is written next to it
+(``<db>.pre-migration-<ts>.bak``), so a failed migration leaves the
+original data untouched and recoverable. Legacy databases created before
+versioning existed (baseline tables, no bookkeeping) are detected and
+upgraded in place, with missing baseline columns added — existing rows
+are preserved.
+"""
 from __future__ import annotations
 
 import math
@@ -7,8 +18,9 @@ import sqlite3
 import tempfile
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
+from .diagnostics import DiagnosticsLog, get_default_log
 from .models import CheckResult, Incident
 
 SCHEMA = """
@@ -45,6 +57,69 @@ REQUIRED_COLUMNS = {
 
 class BackupError(ValueError):
     """A backup or restore was refused or failed validation."""
+
+
+class MigrationError(RuntimeError):
+    """A schema migration failed; the database was left untouched."""
+
+
+# ---------------------------------------------------------------------------
+# Schema migrations (R4). Each migration is idempotent and runs inside the
+# single migration transaction managed by Store._migrate. Versions are
+# recorded in the schema_migrations table and mirrored to PRAGMA
+# user_version for external tools.
+# ---------------------------------------------------------------------------
+
+_BASELINE_COLUMNS: dict[str, dict[str, str]] = {
+    "results": {
+        "id": "TEXT PRIMARY KEY", "target_name": "TEXT NOT NULL",
+        "ok": "INTEGER NOT NULL", "status_code": "INTEGER",
+        "latency_ms": "REAL", "error": "TEXT", "checked_at": "REAL NOT NULL",
+        "ssl_days_left": "INTEGER", "content_matched": "INTEGER",
+    },
+    "incidents": {
+        "id": "TEXT PRIMARY KEY", "target_name": "TEXT NOT NULL",
+        "started_at": "REAL NOT NULL", "ended_at": "REAL",
+        "failure_count": "INTEGER NOT NULL DEFAULT 0", "last_error": "TEXT",
+    },
+}
+
+
+def _apply_v1(conn: sqlite3.Connection) -> None:
+    """Baseline schema: results + incidents, upgrading legacy tables that
+    predate later columns (e.g. a v0 database without ``content_matched``)
+    by adding whatever is missing. No data is touched."""
+    for table, columns in _BASELINE_COLUMNS.items():
+        defs = ", ".join(f"{name} {decl}" for name, decl in columns.items())
+        conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({defs})")
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, decl in columns.items():
+            if name not in existing:
+                # ADD COLUMN cannot carry PRIMARY KEY / NOT NULL w/o default;
+                # the only such columns are baseline-originals that a legacy
+                # table cannot be missing (it could not have been written).
+                base_type = decl.split()[0]
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {base_type}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_results_target_time "
+                 "ON results(target_name, checked_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_incidents_target "
+                 "ON incidents(target_name, started_at)")
+    conn.execute("PRAGMA user_version = 1")
+
+
+def _apply_v2(conn: sqlite3.Connection) -> None:
+    """Bookkeeping-era additions: an index for open-incident lookups."""
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_incidents_open "
+                 "ON incidents(target_name, ended_at)")
+    conn.execute("PRAGMA user_version = 2")
+
+
+MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
+    (1, "baseline results/incidents schema (with legacy column upgrade)", _apply_v1),
+    (2, "open-incident lookup index", _apply_v2),
+]
+
+SCHEMA_VERSION = MIGRATIONS[-1][0]
 
 
 def _readonly_uri(path: Path) -> str:
@@ -156,12 +231,117 @@ def percentile(values: list[float], pct: float) -> Optional[float]:
 
 
 class Store:
-    def __init__(self, path: str | Path = "pulsewatch.db"):
+    def __init__(self, path: str | Path = "pulsewatch.db",
+                 diagnostics: Optional[DiagnosticsLog] = None):
         self.path = str(path)
+        self._diagnostics = diagnostics or get_default_log()
+        # Path of the verified snapshot taken before the most recent
+        # migration of a pre-existing database (None when none was needed).
+        self.last_migration_snapshot: Optional[str] = None
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
-        self.conn.executescript(SCHEMA)
-        self.conn.commit()
+        self._migrate()
+
+    # -- schema versioning (R4) ------------------------------------------
+    def _applied_versions(self) -> set[int]:
+        try:
+            rows = self.conn.execute("SELECT version FROM schema_migrations").fetchall()
+        except sqlite3.Error:
+            return set()
+        return {int(r[0]) for r in rows}
+
+    def _baseline_tables_exist(self) -> bool:
+        rows = self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name IN ('results', 'incidents')").fetchall()
+        return len(rows) > 0
+
+    def _snapshot_before_migration(self) -> str:
+        """Verified raw copy of the current database file, taken before a
+        migration alters a pre-existing database. Unlike backup_database
+        this does NOT demand the current schema — a legacy database must
+        be snapshot-able precisely because it is not current yet."""
+        source = Path(self.path)
+        stamp = int(time.time())
+        dest = Path(f"{self.path}.pre-migration-{stamp}.bak")
+        counter = 1
+        while dest.exists():
+            dest = Path(f"{self.path}.pre-migration-{stamp}-{counter}.bak")
+            counter += 1
+        try:
+            src = sqlite3.connect(_readonly_uri(source), uri=True)
+            try:
+                dst = sqlite3.connect(dest)
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close()
+            finally:
+                src.close()
+            check = sqlite3.connect(_readonly_uri(dest), uri=True)
+            try:
+                integrity = check.execute("PRAGMA integrity_check").fetchone()
+            finally:
+                check.close()
+            if not integrity or integrity[0] != "ok":
+                raise MigrationError(f"pre-migration snapshot failed integrity: {dest}")
+        except MigrationError:
+            dest.unlink(missing_ok=True)
+            raise
+        except sqlite3.Error as exc:
+            dest.unlink(missing_ok=True)
+            raise MigrationError(f"cannot snapshot database before migration: {exc}") from exc
+        return str(dest)
+
+    def _migrate(self) -> None:
+        applied = self._applied_versions()
+        pending = [m for m in MIGRATIONS if m[0] not in applied]
+        if not pending:
+            return
+        file_backed = self.path != ":memory:" and not self.path.startswith("file:")
+        if file_backed and Path(self.path).exists() and self._baseline_tables_exist():
+            self.last_migration_snapshot = self._snapshot_before_migration()
+        try:
+            self.conn.execute("SAVEPOINT pulsewatch_migration")
+            self.conn.execute(
+                "CREATE TABLE IF NOT EXISTS schema_migrations ("
+                "version INTEGER PRIMARY KEY, description TEXT NOT NULL, "
+                "applied_at REAL NOT NULL)")
+            for version, description, apply_fn in pending:
+                apply_fn(self.conn)
+                self.conn.execute(
+                    "INSERT INTO schema_migrations VALUES (?,?,?)",
+                    (version, description, time.time()))
+            self.conn.execute("RELEASE pulsewatch_migration")
+            self.conn.commit()
+        except Exception as exc:
+            try:
+                self.conn.execute("ROLLBACK TO pulsewatch_migration")
+                self.conn.execute("RELEASE pulsewatch_migration")
+            except sqlite3.Error:
+                pass
+            self._diagnostics.record_failure(
+                operation="schema_migration", resource=self.path, error=exc,
+                recovery_outcome="failed")
+            raise MigrationError(
+                f"schema migration failed for {self.path}: {exc} "
+                f"(database left untouched; snapshot: {self.last_migration_snapshot})"
+            ) from exc
+
+    def schema_version(self) -> int:
+        """Current schema version (0 for an unversioned/empty database)."""
+        applied = self._applied_versions()
+        return max(applied) if applied else 0
+
+    def migration_history(self) -> list[dict]:
+        """Recorded migrations, oldest first."""
+        try:
+            rows = self.conn.execute(
+                "SELECT version, description, applied_at FROM schema_migrations "
+                "ORDER BY version").fetchall()
+        except sqlite3.Error:
+            return []
+        return [{"version": r[0], "description": r[1], "applied_at": r[2]} for r in rows]
 
     def close(self) -> None:
         self.conn.close()
