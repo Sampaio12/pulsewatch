@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pulsewatch"
-version = "1.0.3"
+version = "1.1.0.dev0"
 description = "Uptime and latency monitor for APIs and websites — pure Python stdlib, with SLA reports, incidents and webhook alerts"
 readme = "README.md"
 requires-python = ">=3.11"

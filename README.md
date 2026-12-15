@@ -88,8 +88,47 @@ Targets live in a plain JSON file (see [`examples/pulsewatch.json`](examples/pul
 | `expected_status` | HTTP status codes that count as "up" (e.g. `[200, 204]`) |
 | `contains_text` | response body must contain this text, otherwise the check fails (matched against the first 64 KB of the body; also evaluated on error-status responses) |
 | `failure_threshold` | consecutive failures required before an incident (and alert) opens — the streak is persisted in SQLite, so it works across separate `check` runs (cron/CI) and `watch` restarts |
-| `alert_cooldown_seconds` | minimum gap between repeated alerts for the same target/event |
+| `alert_cooldown_seconds` | minimum gap between repeated alerts for the same target/event — the clock starts only after a **confirmed successful** delivery, so a failed webhook POST never suppresses the retry |
+| `allow_private` | (target field, default `false`) explicit opt-in allowing that target to resolve to private/loopback/link-local addresses — for monitoring your own internal services; see *Outbound connection policy* below |
+| `webhook_allow_private` | same opt-in for the webhook destination (default `false`) |
 | `retention_days` | when set, results older than this are pruned automatically on `check`/`watch` runs (incidents are kept) |
+
+## Outbound connection policy (SSRF protection)
+
+A monitored server is semi-untrusted: it can redirect into your internal
+network, and a public hostname can resolve to a private address. Every
+outbound connection PulseWatch makes — target checks, webhook POSTs and
+every redirect hop — is validated first (`pulsewatch/netguard.py`):
+
+- scheme must be `http`/`https`; URLs with embedded credentials are refused;
+- the hostname is resolved and **all** resulting addresses must be public —
+  loopback, RFC 1918, link-local (including the cloud metadata address
+  `169.254.169.254`), multicast, reserved and unspecified addresses are
+  refused, for the initial URL and for each redirect (max 5 hops);
+- TCP targets dial one of the validated addresses directly.
+
+Monitoring `localhost` or LAN services still works — opt in explicitly
+per target (`"allow_private": true`, or `pulsewatch add … --allow-private`)
+or for the webhook (`"webhook_allow_private": true`). Known residual
+limitation: DNS is re-validated immediately before each connection, but a
+hostile authoritative DNS server could still rebind inside that
+sub-millisecond window; closing it fully would require IP pinning, which
+the stdlib HTTPS stack cannot do without giving up certificate hostname
+verification.
+
+Webhook delivery reports a structured result (HTTP status, error type,
+attempt count). Transport failures with no response are retried exactly
+once; HTTP error statuses are not retried (the server answered — a re-POST
+could duplicate the alert). Failures across checks, deliveries and schema
+migrations are recorded as structured diagnostics (operation, sanitized
+resource, error category, attempts, recovery outcome, correlation id) via
+`pulsewatch.diagnostics` — webhook URLs are logged with userinfo, query
+and fragment stripped, so tokens never reach the logs.
+
+The SQLite schema is versioned (`schema_migrations` table): opening a
+database applies pending migrations in one transaction, after writing a
+verified `*.pre-migration-<ts>.bak` snapshot next to a pre-existing
+database, and legacy databases are upgraded in place without data loss.
 
 ## How incidents work
 
@@ -119,9 +158,11 @@ pulsewatch/
 ├── models.py      # Target, CheckResult, Incident dataclasses + validation
 ├── config.py      # JSON config load/save, target management
 ├── checker.py     # HTTP / TCP / TLS checks (urllib, socket, ssl)
-├── store.py       # SQLite history, statistics, percentiles, incidents
+├── netguard.py    # SSRF / redirect policy for every outbound connection
+├── diagnostics.py # structured failure diagnostics (sanitized, correlated)
+├── store.py       # SQLite history, statistics, percentiles, incidents, schema migrations
 ├── scheduler.py   # Monitor loop + incident lifecycle state machine
-├── alerts.py      # webhook + console alerts with cooldown
+├── alerts.py      # webhook + console alerts with cooldown (starts on confirmed delivery)
 ├── report.py      # SLA reports (text/JSON) and CSV export
 ├── dashboard.py   # static HTML status page
 └── cli.py         # argparse CLI (init/add/remove/list/check/watch/report/…)
@@ -136,7 +177,7 @@ needs pytest, declared as a development-only extra:
 
 ```bash
 pip install -e ".[dev]"     # or: pip install -r requirements-dev.txt
-python -m pytest            # 59 tests, all offline (local test servers only)
+python -m pytest            # 110 tests, all offline (local test servers only)
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for the version history.
