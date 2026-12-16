@@ -30,6 +30,11 @@ class Target:
     failure_threshold: int = 3  # consecutive failures before an incident opens
     enabled: bool = True
     tags: list[str] = field(default_factory=list)
+    # Explicit operator opt-in: allow this target to resolve to private /
+    # loopback / link-local addresses. Default False — the SSRF policy in
+    # pulsewatch.netguard refuses non-public destinations and redirects
+    # that lead to them.
+    allow_private: bool = False
 
     def validate(self) -> list[str]:
         errors: list[str] = []

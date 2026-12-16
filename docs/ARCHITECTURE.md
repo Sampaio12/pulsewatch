@@ -8,11 +8,13 @@ PulseWatch is a small, layered, standard-library-only Python package.
 2. **Config** (`config.py`) — JSON file load/save and target add/remove with duplicate and validation checks. Raises `ConfigError` with human-readable messages.
 3. **Checker** (`checker.py`) — performs one check:
    - HTTP via `urllib.request`, treating `HTTPError` as an answered check (so expected error statuses can count as "up").
-   - TCP via `socket.create_connection`.
+   - TCP via `socket.create_connection` to an address validated by the netguard policy.
    - TLS expiry via `ssl` + `getpeercert()`, best-effort (never fails a check by itself).
-4. **Store** (`store.py`) — SQLite persistence for results and incidents; computes uptime, latency percentiles (nearest-rank) and downtime windows. Also owns backup/restore: online-backup-API copies, integrity + schema (tables and columns) validation before any write, stale sidecar removal and atomic replacement, so a corrupt or foreign backup never touches live data.
+   - Every connection is preceded by **Netguard** (`netguard.py`): scheme/port validation, DNS resolution checked against non-public ranges (SSRF/rebinding), and a redirect handler that re-validates each hop. Internal targets opt in per target with `allow_private`.
+   - Failures are recorded as structured events by **Diagnostics** (`diagnostics.py`): operation, sanitized resource, error type/category, attempts, recovery outcome, correlation id (the check result id).
+4. **Store** (`store.py`) — SQLite persistence for results and incidents; computes uptime, latency percentiles (nearest-rank) and downtime windows. Also owns backup/restore: online-backup-API copies, integrity + schema (tables and columns) validation before any write, stale sidecar removal and atomic replacement, so a corrupt or foreign backup never touches live data. The schema is versioned (`schema_migrations`): pending migrations run in a single transaction on open, a verified `*.pre-migration-*.bak` snapshot is written before altering a pre-existing database, and legacy databases are upgraded in place.
 5. **Scheduler** (`scheduler.py`) — the `Monitor` class. Tracks per-target due times; the consecutive-failure streak is derived from the results persisted in SQLite (`Store.failure_streak`), never from process memory, so incidents open correctly across separate `check` invocations and `watch` restarts. Opens an incident when the streak reaches the target's `failure_threshold` (with `started_at` set to the first failure of the streak), closes it on the first success, and notifies the `AlertManager`. Failed webhook deliveries are logged to stderr.
-6. **Alerts** (`alerts.py`) — console + generic JSON webhook delivery with a per target/event cooldown map.
+6. **Alerts** (`alerts.py`) — console + generic JSON webhook delivery with a per target/event cooldown map. The cooldown starts only after a confirmed 2xx delivery (a failed POST never suppresses the retry); deliveries return a structured `DeliveryResult` and transport failures without a response are retried exactly once.
 7. **Presentation** (`report.py`, `dashboard.py`, `cli.py`) — SLA reports (text/JSON), CSV export, a static HTML dashboard, and the argparse CLI.
 
 ## Design decisions

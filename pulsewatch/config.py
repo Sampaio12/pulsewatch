@@ -10,6 +10,7 @@ from .models import Target
 DEFAULT_CONFIG: dict[str, Any] = {
     "database": "pulsewatch.db",
     "webhook_url": None,
+    "webhook_allow_private": False,
     "alert_cooldown_seconds": 300,
     "targets": [],
 }

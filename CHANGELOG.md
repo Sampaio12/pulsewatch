@@ -4,6 +4,61 @@ All notable changes to PulseWatch are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.0-dev] - unreleased (branch fix/pulsewatch-r1-r4)
+
+Consolidation audit R1–R4 (MUSE ENGINEERING STANDARD). Behaviour changes
+are listed first; all 59 pre-existing tests keep passing (110 total).
+
+### Fixed
+
+- **R1 — the alert cooldown is no longer consumed by a failed delivery.**
+  `AlertManager` recorded the cooldown timestamp *before* attempting the
+  webhook POST, so one failed delivery (timeout, HTTP error, refused
+  connection) suppressed every legitimate retry for the whole cooldown
+  window. The cooldown now starts only after a confirmed 2xx delivery;
+  failures leave the event immediately retryable and successes still
+  suppress duplicates.
+
+### Added
+
+- **R2 — SSRF / redirect policy (`pulsewatch/netguard.py`).** Every
+  outbound connection (checks, webhook POSTs, each redirect hop) is
+  validated: http/https only, no credentials in URLs, valid ports, and
+  the hostname must resolve exclusively to public addresses — loopback,
+  RFC 1918, link-local (incl. cloud metadata 169.254.169.254), multicast,
+  reserved and unspecified destinations are refused, including when a
+  public name resolves to them (DNS rebinding) or a redirect leads to
+  them (max 5 hops). TCP targets dial a validated address. Monitoring
+  internal services remains possible via the explicit per-target opt-in
+  `allow_private` (CLI: `add --allow-private`) and `webhook_allow_private`
+  for the webhook. Residual DNS-rebinding race documented in the module
+  and the README.
+- **R3 — structured diagnostics (`pulsewatch/diagnostics.py`).** Every
+  check, delivery and migration failure records a `DiagnosticEvent`:
+  operation, sanitized resource, error type and category, timestamp,
+  attempts, recovery outcome and a correlation id tied to the check
+  result / incident. Webhook URLs are logged with userinfo, query and
+  fragment stripped and secret-looking pairs redacted, so tokens never
+  reach logs. Optional JSONL persistence via `DiagnosticsLog(path=...)`.
+- **R4 — SQLite schema versioning.** New `schema_migrations` history
+  table and `PRAGMA user_version`; migrations are idempotent and applied
+  in a single transaction (rollback leaves the database untouched). A
+  verified `*.pre-migration-<ts>.bak` snapshot is written before altering
+  a pre-existing database. Legacy databases (including pre-1.0 shapes
+  missing `ssl_days_left`/`content_matched`) are upgraded in place with
+  data preserved. `Store.schema_version()` / `Store.migration_history()`
+  expose the state.
+
+### Changed
+
+- `post_webhook` now returns a `DeliveryResult` (ok, status_code,
+  error_type, error, attempts) instead of a bare bool, and retries
+  exactly once on transport failures where no response was received
+  (HTTP error statuses are never retried — a re-POST could duplicate the
+  notification). Custom `poster` callables returning bool keep working.
+- Test fixtures that monitor loopback servers now pass
+  `allow_private=True` explicitly; no existing assertion was changed.
+
 ## [1.0.3] - 2026-12-14
 
 Closes the one limitation declared at the v1.0.2 ELITE approval: the
