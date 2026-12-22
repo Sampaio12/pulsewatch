@@ -6,7 +6,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [1.1.0-dev] - unreleased (branch fix/pulsewatch-r1-r4)
 
-Consolidation audit R1–R4 (MUSE ENGINEERING STANDARD). Behaviour changes
+Consolidation audit R1–R4 (VOID ENGINEERING STANDARD). Behaviour changes
 are listed first; all 59 pre-existing tests keep passing (110 total).
 
 ### Fixed
@@ -84,7 +84,7 @@ backup/restore procedure (criterion 10) was only a one-line tip.
 
 ## [1.0.2] - 2026-12-14
 
-Fix for the residual defect found by the independent MUSE ELITE re-audit
+Fix for the residual defect found by the independent VOID ELITE re-audit
 of v1.0.1.
 
 ### Fixed
@@ -108,7 +108,7 @@ of v1.0.1.
 
 ## [1.0.1] - 2026-12-14
 
-Fixes from the independent MUSE ELITE technical audit of v1.0.0.
+Fixes from the independent VOID ELITE technical audit of v1.0.0.
 
 ### Fixed
 
